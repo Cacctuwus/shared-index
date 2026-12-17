@@ -30,7 +30,7 @@ Claude 會自己安裝、找出你有哪些專案、擬好第一份目錄。你�
 想自己裝的話：
 
 - 桌面版：按輸入框旁的 **+ → Plugins → Add marketplace**，填 `Cacctuwus/shared-index`，再按 **Add plugin**。
-- 終端機：`claude plugin install shared-index --marketplace Cacctuwus/shared-index`
+- 終端機：`claude plugin install shared-index --marketplace Cacctuwus/shared-index`（電腦要有 git；沒有的話，用上面貼給 Claude 的方式，它會改用 ZIP 安裝）
 
 裝好後說「建立共用目錄」就會開始設定。
 
@@ -97,6 +97,8 @@ Claude 會自己安裝、找出你有哪些專案、擬好第一份目錄。你�
 
 ## 測試
 
+這個 repo 裡的範例和測試內容（課程、計畫、日期、路徑）都是虛構的。
+
 `claude plugin test <這個資料夾>`
 
 ## 授權
@@ -135,7 +137,7 @@ Follow its INSTALL.md, talk to me in English, and only ask me when a decision is
 
 Claude installs it, finds your projects and drafts the first index. You approve the permission prompts and check the draft once.
 
-To install it yourself, run `claude plugin install shared-index --marketplace Cacctuwus/shared-index`. In the desktop app, use **+ → Plugins → Add marketplace**, enter `Cacctuwus/shared-index`, then choose **Add plugin**.
+To install it yourself, run `claude plugin install shared-index --marketplace Cacctuwus/shared-index`. In the desktop app, use **+ → Plugins → Add marketplace**, enter `Cacctuwus/shared-index`, then choose **Add plugin**. The command needs git on your computer. Without git, use the paste-in prompt above, and Claude will install from a ZIP file instead.
 
 ### Limits
 
@@ -149,5 +151,7 @@ To install it yourself, run `claude plugin install shared-index --marketplace Ca
 ### Privacy
 
 The plugin makes no network requests and runs no other programs. It reads only the index and the archive index, and stores whether it has already asked you something. What it reads goes to Claude as part of your conversation, so keep passwords and personal data out of the index.
+
+All examples and test data in this repository (courses, projects, dates, paths) are made up.
 
 License: [MIT](LICENSE)
