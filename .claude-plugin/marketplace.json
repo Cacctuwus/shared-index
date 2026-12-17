@@ -1,0 +1,11 @@
+{
+  "name": "shared-index",
+  "owner": { "name": "Cacctuwus" },
+  "plugins": [
+    {
+      "name": "shared-index",
+      "source": "./",
+      "description": "讓 Claude Code 的各個對話共用一頁目錄 / A shared one-page index for all your Claude Code sessions"
+    }
+  ]
+}
