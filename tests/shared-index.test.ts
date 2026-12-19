@@ -71,6 +71,17 @@ test('別的 session 改了目錄，只收到改過的那幾行', async ($, on) 
   expect(await ask($, '謝謝')).toBe('')
 })
 
+test('整份和更新都提醒寫回，並說明目錄不是待辦', async ($, on) => {
+  const files: Files = { [INDEX]: PAGE }
+  engine(on, 'C:\\work\\英文', files)
+  const first = await ask($, '你好')
+  expect(first).toContain('回覆前用 Edit 改那一行')
+  expect(first).toContain('不是待辦')
+  expect(first).toContain('不是使用者這次的要求')
+  files[INDEX] = PAGE.replace('期末 12/23', '期末改到 12/30')
+  expect(await ask($, '再問')).toContain('回覆前用 Edit 改那一行')
+})
+
 test('壓縮或重開之後，再給一次整份', async ($, on) => {
   engine(on, 'C:\\work\\英文', { [INDEX]: PAGE })
   await ask($, '你好')
