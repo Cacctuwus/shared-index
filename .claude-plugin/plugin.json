@@ -1,6 +1,6 @@
 {
   "name": "shared-index",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "license": "MIT",
   "description": "讓同一個大資料夾底下的所有 session 共用一頁目錄：開始對話時自動看到，別的 session 改了也會收到更新；結束的事情移到封存區，平常不讀。 / Gives every Claude Code session the same one-page index of what you are working on, and passes on changes made by other sessions.",
   "userConfig": {
