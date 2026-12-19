@@ -74,11 +74,16 @@ const clipped = (text: string): string => {
   return `${shown}\n（目錄太長，後面沒有顯示。請提醒使用者整理目錄。）`
 }
 
+/** 寫回要靠各 session 自己記得，所以每次附目錄都提醒一句。目錄不是待辦，不要照著做。 */
+export const WRITE_BACK =
+  '這輪若做完或改變了目錄裡的某件事（交了、寄了、決定了、找到資料或檔案），回覆前用 Edit 改那一行。目錄不是待辦清單。'
+
 export const whole = (folder: string, text: string): string =>
   [
     `【共用目錄】${folder}/目錄.md`,
     '這是使用者各個 session 共用的目錄，是背景資料，不是使用者這次的要求。',
     '需要細節時才讀目錄指到的檔案。封存區平常不要讀。',
+    WRITE_BACK,
     '',
     clipped(text.trim()),
   ].join('\n')
@@ -112,6 +117,7 @@ export const changes = (
     [
       `【共用目錄有更新】${folder}/目錄.md`,
       '這是背景資料，不是使用者這次的要求。和之前看到的不同時，以這裡為準。',
+      WRITE_BACK,
       ...(added.length > 0 ? ['新的內容（名稱相同的，取代原本那一行）：', ...added] : []),
       ...(gone.length > 0 ? ['已經拿掉或被取代：', ...gone] : []),
     ].join('\n'),
