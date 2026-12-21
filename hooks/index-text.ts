@@ -124,6 +124,27 @@ export const changes = (
   )
 }
 
+/** 和目錄放在同一個資料夾。有這個檔案，每一輪都附上；沒有就不附。 */
+export const REMINDER_FILE = '提醒.md'
+
+/** 每輪都會附，所以要短。超過就只給前面。 */
+export const MAX_REMINDER_CHARS = 300
+
+/** 提醒檔的內容；標題（# 開頭）和 <!-- 註解 --> 不算。沒有內容時回 undefined。 */
+export const reminder = (text: string): string | undefined => {
+  const body = linesOf(text.replace(/<!--[\s\S]*?-->/g, ''))
+    .filter(line => !/^\s*#/.test(line))
+    .join('\n')
+    .trim()
+  if (body === '') return undefined
+  const shown =
+    body.length <= MAX_REMINDER_CHARS
+      ? body
+      : `${body.slice(0, MAX_REMINDER_CHARS)}…（提醒太長，後面沒有顯示）`
+
+  return `【每輪提醒】${shown}`
+}
+
 /** 雲端對話的目錄是 repo 的副本，不會自己和別的對話同步。 */
 export const CLOUD_NOTE =
   '【雲端對話】這頁目錄是 repo 的副本，別的對話後來改的，這裡不會自動出現。你改了目錄，要和這次的工作一起 commit、push；合併之後，新開的對話才看得到。'

@@ -9,6 +9,8 @@ import {
   edited,
   foldersAbove,
   plain,
+  reminder,
+  REMINDER_FILE,
   SETUP_OFFER,
   slashes,
   stale,
@@ -147,6 +149,13 @@ export const register: Register = (on, options) => {
         asking = { key, value: now }
         notes.push(old)
       }
+    }
+
+    // 每輪都要記得的一兩句話（例如工作態度），放在最後。
+    if (found !== undefined) {
+      const text = await readOrNothing($, `${found.folder}/${REMINDER_FILE}`)
+      const line = text && reminder(text)
+      if (line) notes.push(line)
     }
 
     const isAskingNow = canAsk && asking !== undefined
