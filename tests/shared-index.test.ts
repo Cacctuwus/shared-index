@@ -343,6 +343,38 @@ test('有粗體名稱的行改了，只給新的那行；整行拿掉的仍然�
   expect(update).toContain('乙')
 })
 
+const REMINDER = 'C:/work/共用/提醒.md'
+
+test('有提醒檔：每一輪都附上，標題和註解不算', async ($, on) => {
+  engine(on, 'C:\\work\\英文', {
+    [INDEX]: PAGE,
+    [REMINDER]: '# 提醒\n<!-- 每輪都會附，寫短一點 -->\n下結論前先打開原始資料確認。',
+  })
+  const first = await ask($, '你好')
+  expect(first).toContain('英文：期末 12/28')
+  expect(first).toContain('【每輪提醒】下結論前先打開原始資料確認。')
+  const second = await ask($, '再問一句')
+  expect(second).toBe('【每輪提醒】下結論前先打開原始資料確認。')
+  expect(await ask($, '排程', 'scheduled-trigger')).toContain('每輪提醒')
+})
+
+test('沒有提醒檔、或只有標題時，什麼都不附', async ($, on) => {
+  const files: Files = { [INDEX]: PAGE }
+  engine(on, 'C:\\work\\英文', files)
+  await ask($, '你好')
+  expect(await ask($, '再問')).toBe('')
+  files[REMINDER] = '# 提醒\n\n'
+  expect(await ask($, '三')).toBe('')
+})
+
+test('提醒太長時只給前面', async ($, on) => {
+  engine(on, 'C:\\work\\英文', { [INDEX]: PAGE, [REMINDER]: '查'.repeat(1000) })
+  await ask($, '你好')
+  const second = await ask($, '再問')
+  expect(second).toContain('提醒太長')
+  expect(second.length).toBeLessThan(340)
+})
+
 const CLOUD_INDEX = '/home/user/courses/共用/目錄.md'
 
 test('雲端：repo 裡的目錄看得到，並說明改了要 commit', async ($, on) => {
