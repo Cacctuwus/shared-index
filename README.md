@@ -40,6 +40,7 @@ Claude 會自己安裝、找出你有哪些專案、擬好第一份目錄。你�
 - **對話中途**：別的對話改了目錄，你下一次說話時，Claude 會收到改過的那幾行。自己剛改的不會重複通知。
 - **太久沒動的事**：某件事超過 30 天沒更新，Claude 會順便問你結束了沒，最多七天問一次。你不用自己封存對話。
 - **收起來**：結束的事可以移到 `共用/封存/`，平常不讀。你又回到那個專案時，Claude 才會收到提醒。這個功能不用也可以。
+- **每輪提醒（選用）**：在 `共用/` 放一個 `提醒.md`，寫一兩句每一輪都要記得的話（例如「下結論前先打開原始資料確認」），插件會附在你每一句話後面。沒有這個檔案就不附。因為每輪都送，最多顯示 300 字。
 
 目錄由 Claude 寫，你也可以自己改。都是一般文字檔，隨時能打開看。
 
@@ -90,7 +91,7 @@ Claude 會自己安裝、找出你有哪些專案、擬好第一份目錄。你�
 
 ## 隱私
 
-- 插件自動讀的只有共用資料夾裡的 `目錄.md` 和 `封存/目錄.md`，另外在 Claude Code 自己的設定資料夾記下「問過了沒」。
+- 插件自動讀的只有共用資料夾裡的 `目錄.md`、`提醒.md` 和 `封存/目錄.md`，另外在 Claude Code 自己的設定資料夾記下「問過了沒」。
 - 第一次設定時，Claude 會先說明要看哪些資料夾和筆記，你同意後才看。
 - 讀到的內容會跟著對話送給 Claude，和你平常打字一樣。
 - 不要把密碼、個資或學生資料寫進目錄，因為每個對話都看得到。
@@ -119,6 +120,7 @@ Claude Code keeps a separate memory for each project folder, so what you tell it
 - **During a session**, if another session changed the index, Claude gets only the changed lines with your next message.
 - **When an item has not been updated for 30 days**, Claude asks whether it is finished, at most once every seven days.
 - **Finished items** can move to an archive that is not normally read. Claude is reminded of them when you return to that project.
+- **Per-turn reminder (optional)**: put one or two sentences in `共用/提醒.md` ("shared/reminder.md"), such as "open the original source before drawing a conclusion", and the plugin attaches them to every message you send. With no such file, nothing is attached. Because it is sent every turn, only the first 300 characters are shown.
 
 The index is a plain text file, `共用/目錄.md` ("shared/index.md"). Claude writes it, and you can edit it too.
 
@@ -150,7 +152,7 @@ To install it yourself, run `claude plugin install shared-index --marketplace Ca
 
 ### Privacy
 
-The plugin makes no network requests and runs no other programs. It reads only the index and the archive index, and stores whether it has already asked you something. What it reads goes to Claude as part of your conversation, so keep passwords and personal data out of the index.
+The plugin makes no network requests and runs no other programs. It reads only the index, the optional reminder file and the archive index, and stores whether it has already asked you something. What it reads goes to Claude as part of your conversation, so keep passwords and personal data out of the index.
 
 All examples and test data in this repository (courses, projects, dates, paths) are made up.
 
