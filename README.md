@@ -38,9 +38,12 @@ Claude 會自己安裝、找出你有哪些專案、擬好第一份目錄。你�
 
 - **開始對話時**：把 `共用/目錄.md` 附在你的第一句話後面。Claude 看得到，你的畫面不會多東西。
 - **對話中途**：別的對話改了目錄，你下一次說話時，Claude 會收到改過的那幾行。自己剛改的不會重複通知。
+- **對話太長被壓縮時**：馬上補回目錄和每輪提醒，不用等你下一句話。Claude 工作做到一半被壓縮，也不會忘了你定的規定。
+- **日期到了**：某一行寫著 12/20 考試，之後沒人更新，到了那天 Claude 就會知道這行可能過時，不會再說成還沒考。
 - **太久沒動的事**：某件事超過 30 天沒更新，Claude 會順便問你結束了沒，最多七天問一次。你不用自己封存對話。
 - **收起來**：結束的事可以移到 `共用/封存/`，平常不讀。你又回到那個專案時，Claude 才會收到提醒。這個功能不用也可以。
 - **每輪提醒（選用）**：在 `共用/` 放一個 `提醒.md`，寫一兩句每一輪都要記得的話（例如「下結論前先打開原始資料確認」），插件會附在你每一句話後面。沒有這個檔案就不附。因為每輪都送，最多顯示 300 字。
+- **一行寫太長時**：Claude 把目錄某一行寫到超過 200 字，會當場收到提醒，把過程搬到筆記，目錄只留現在的狀況。插件不會自己刪減內容。有人改了長的行，別的對話只會收到改過的句子。
 
 目錄由 Claude 寫，你也可以自己改。都是一般文字檔，隨時能打開看。
 
@@ -57,7 +60,8 @@ Claude 會自己安裝、找出你有哪些專案、擬好第一份目錄。你�
 缺點：
 
 - 目錄有沒有更新，要靠 Claude 記得寫。寫錯或忘了寫，別的對話就會看到舊的，所以每一行都要有更新日期。
-- 會佔用額度。每個對話開始時都要讀一次整份目錄，目錄越長佔越多。建議 60 行以內，超過 12,000 字的部分不會顯示。
+- 會佔用額度。每個對話開始時都要讀一次目錄，目錄越長佔越多。建議 60 行以內，超過 12,000 字的部分不會顯示。
+- 「日期到了」只看得懂 `12/20`、`12月20日`、`2026-12-20` 這類寫法，而且那一行要有更新日期。它只知道日期過了，不知道結果。
 - 只在你送出訊息時檢查更新。Claude 正在做一件長工作的中途不會知道。
 - 用指令或編輯器直接改檔案，不會被「整份覆蓋」的保護擋下。
 - 不會在不同電腦之間同步。需要的話，把共用資料夾放進雲端硬碟，再到設定填位置；兩台電腦不要同時改。
@@ -118,9 +122,12 @@ Claude Code keeps a separate memory for each project folder, so what you tell it
 
 - **When a session starts**, it attaches the index to your first message. Claude sees it; nothing extra shows on your screen.
 - **During a session**, if another session changed the index, Claude gets only the changed lines with your next message.
+- **When a long conversation is compacted**, the index and the per-turn reminder are attached again right away, even in the middle of a task.
+- **When a date in a line arrives** and nobody has updated the line since, Claude is told that it may be out of date, so it does not describe a past exam or deadline as still to come. Write dates as `12/20` (month/day) or `2026-12-20`.
 - **When an item has not been updated for 30 days**, Claude asks whether it is finished, at most once every seven days.
 - **Finished items** can move to an archive that is not normally read. Claude is reminded of them when you return to that project.
 - **Per-turn reminder (optional)**: put one or two sentences in `共用/提醒.md` ("shared/reminder.md"), such as "open the original source before drawing a conclusion", and the plugin attaches them to every message you send. With no such file, nothing is attached. Because it is sent every turn, only the first 300 characters are shown.
+- **When Claude makes a line longer than 200 characters**, it is told to move the history into a separate note and keep only the current state in the index. The plugin never cuts the text itself. When a long line changes, other sessions get only the changed sentences (split at 。 and ；).
 
 The index is a plain text file, `共用/目錄.md` ("shared/index.md"). Claude writes it, and you can edit it too.
 
@@ -145,7 +152,7 @@ To install it yourself, run `claude plugin install shared-index --marketplace Ca
 
 - The plugin's own messages to Claude, its settings and its file names are in Traditional Chinese. Your index can be in any language, but end each dated line with `（更新 YYYY-MM-DD）` ("updated"), because that is how the plugin finds old items.
 - The index is only as current as what Claude writes in it.
-- It uses some of your usage allowance, because each session reads the whole index once. Keep it under about 60 lines; anything past 12,000 characters is not shown.
+- It uses some of your usage allowance, because each session reads the index once. Keep it under about 60 lines; anything past 12,000 characters is not shown.
 - It does not sync between computers.
 - In cloud sessions (claude.ai/code) the plugin may not load. The alternative is to keep the index in the repository and have `CLAUDE.md` point to it. This has not been tested in a real cloud session.
 - It has only been used on one Windows computer, with the Claude Code desktop app (2.1.347). macOS and Linux are untested.
