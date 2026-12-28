@@ -89,6 +89,74 @@ test('壓縮或重開之後，再給一次整份', async ($, on) => {
   expect(await ask($, '繼續')).toContain('英文：期末 12/28')
 })
 
+test('工作做到一半壓縮了：當場補回目錄和每輪提醒，不等下一句話', async ($, on) => {
+  const files: Files = { [INDEX]: PAGE, 'C:/work/共用/提醒.md': '先查原始資料。' }
+  engine(on, 'C:\\work\\英文', files)
+  await ask($, '你好')
+  files[INDEX] = PAGE.replace('期末 12/23', '期末改到 12/30')
+  const back = (await $.classic.SessionStart({ source: 'compact' })).additionalContext?.join('\n')
+  expect(back).toContain('英文：期末 12/28')
+  expect(back).toContain('期末改到 12/30')
+  expect(back).toContain('【每輪提醒】先查原始資料。')
+  // 補的那次萬一沒送到，下一句話還有；再下一句就不重複。
+  expect(await ask($, '繼續')).toContain('英文：期末 12/28')
+  expect(await ask($, '再繼續')).toBe('【每輪提醒】先查原始資料。')
+})
+
+test('剛開對話或沒有目錄時，不另外補', async ($, on) => {
+  const files: Files = { [INDEX]: PAGE }
+  engine(on, 'C:\\work\\英文', files)
+  expect((await $.classic.SessionStart({ source: 'startup' })).additionalContext ?? []).toEqual([])
+  delete files[INDEX]
+  expect((await $.classic.SessionStart({ source: 'compact' })).additionalContext ?? []).toEqual([])
+})
+
+/** 只留「日期到了」那一段。 */
+const due = (context: string) => {
+  const from = context.indexOf('【這幾件事的日期到了】')
+  return from < 0 ? '' : context.slice(from)
+}
+
+test('寫下之後日期才到的，說可能過時；已經更新過的和還沒到的不說', async ($, on) => {
+  engine(on, 'C:\\work\\英文', {
+    [INDEX]: [
+      '# 目錄',
+      '- **昨天考的**：期末 12/16（更新 2026-12-10）',
+      '- **今天考的**：12月17日 10:00（更新 2026-12-16）',
+      '- **考完有更新**：12/16 考完了，等成績（更新 2026-12-16）',
+      '- **還沒到**：期末 12/27，寒假 1/11 開始（更新 2026-12-10）',
+      '- **路徑和分數不算**：小考 20/20 →`報告/12/16.md`（更新 2026-12-10）',
+      '- **沒寫更新日期**：12/16 剪頭髮',
+    ].join('\n'),
+  })
+  const note = due(await ask($, '你好'))
+  expect(note).toContain('昨天考的（12/16）')
+  expect(note).toContain('今天考的（12/17 就是今天）')
+  expect(note).toContain('先對照現在幾點')
+  expect(note).not.toContain('考完有更新')
+  expect(note).not.toContain('還沒到')
+  expect(note).not.toContain('路徑和分數')
+  expect(note).not.toContain('剪頭髮')
+  expect(due(await ask($, '再問'))).toBe('')
+})
+
+test('對話開了好幾天，日期到的那天才說，改好就不說', async ($, on) => {
+  const page = '# 目錄\n- **甲**：12/18 交（更新 2026-12-10）\n- **乙**：1/2 報到（更新 2026-12-10）'
+  const files: Files = { [INDEX]: page }
+  const clock = engine(on, 'C:\\work\\英文', files)
+  expect(due(await ask($, '你好'))).toBe('')
+  clock.now = Date.parse('2026-12-19T12:00:00')
+  expect(due(await ask($, '早安'))).toContain('甲（12/18）')
+  expect(due(await ask($, '再問'))).toBe('')
+  files[INDEX] = page.replace('12/18 交（更新 2026-12-10）', '12/18 交了（更新 2026-12-19）')
+  expect(due(await ask($, '交了'))).toBe('')
+  // 跨年：1/2 是明年的。
+  clock.now = Date.parse('2027-01-03T12:00:00')
+  const later = due(await ask($, '新年快樂'))
+  expect(later).toContain('乙（1/2）')
+  expect(later).not.toContain('甲')
+})
+
 test('封存的事只提醒自己那個資料夾', async ($, on) => {
   const files = {
     [INDEX]: PAGE,
@@ -200,6 +268,71 @@ test('自己用 Edit 改的不再通知，別的 session 同時改的仍然通�
   expect(update).toContain('歷史：期末改到 12/30')
   expect(update).not.toContain('地理')
   expect(update).not.toContain('英文')
+})
+
+const LONG =
+  '- **甲課**：小考滿分。' +
+  '已經做完的事一。已經做完的事二。'.repeat(12) +
+  '報告 12/27 截止（還沒交；要印出來）。期末 1/5 考（更新 2026-12-16）→ `甲課/筆記.md`'
+const RULE = `- **大家都要遵守**：${'規則內容。'.repeat(60)}`
+const LONG_PAGE = `# 目錄\n${LONG}\n${RULE}\n- **乙課**：期末 12/28\n- **丙課**：進行中`
+
+test('再長的行也完整送出，不替 Claude 挑重點', async ($, on) => {
+  engine(on, 'C:\\work\\乙課', { [INDEX]: LONG_PAGE })
+  expect(await ask($, '你好')).toContain(LONG_PAGE)
+})
+
+test('把一行改得太長會提醒搬走細節；縮短或正常長度不提', async ($, on) => {
+  const files: Files = { [INDEX]: PAGE }
+  engine(on, 'C:\\work\\英文', files)
+  on('tool.call', (_: unknown, e: any) => {
+    files[INDEX] = files[INDEX]!.replace(e.old_string, () => e.new_string)
+    return { result: {}, text: '改好了' }
+  })
+  const edit = async (old_string: string, new_string: string) =>
+    JSON.stringify(
+      await $.tool.call({ tool: 'Edit', file_path: 'C:\\work\\共用\\目錄.md', old_string, new_string }),
+    )
+
+  await ask($, '你好')
+  expect(await edit('期末 12/28', '期末 12/29')).not.toContain('太長')
+  const long = `期末 12/29，${'細節'.repeat(150)}`
+  const hint = await edit('期末 12/29', long)
+  expect(hint).toContain('目錄這一行太長')
+  expect(hint).toContain('使用者定的規定')
+  expect(hint).toContain('改好了')
+  expect(await edit(long, long.slice(0, 250))).not.toContain('太長')
+  expect(await edit('歷史：期末 12/23', '歷史：期末 12/23，交了')).not.toContain('太長')
+  expect(await ask($, '謝謝')).toBe('')
+})
+
+test('長的行改了，只送改過的句子和不再適用的句子', async ($, on) => {
+  const files: Files = { [INDEX]: LONG_PAGE }
+  engine(on, 'C:\\work\\乙課', files)
+  await ask($, '你好')
+  files[INDEX] = LONG_PAGE.replace('12/27 截止', '延到 12/30').replace('2026-12-16', '2026-12-17')
+  const update = await ask($, '再問')
+  expect(update).toContain('新的：報告 延到 12/30（還沒交；要印出來）。')
+  expect(update).toContain('不再適用：報告 12/27 截止（還沒交；要印出來）。')
+  expect(update).toContain('（更新 2026-12-17）')
+  expect(update).not.toContain('做完的事')
+})
+
+test('寫別的檔案時，不去找目錄在哪', async ($, on) => {
+  const read: string[] = []
+  const files = new Proxy({ [INDEX]: PAGE } as Files, {
+    get: (all, path: string) => {
+      read.push(path)
+      return all[path]
+    },
+  })
+  engine(on, 'C:\\work\\英文', files)
+  on('tool.call', () => ({ result: {}, text: '寫好了' }))
+  const write = (file_path: string) => $.tool.call({ tool: 'Write', file_path, content: 'x' })
+  await write('C:\\work\\英文\\筆記.md')
+  expect(read.length).toBe(0)
+  expect(JSON.stringify(await write('C:\\work\\共用\\目錄.MD'))).toContain('別的 session')
+  expect(read.length > 0).toBe(true)
 })
 
 test('Edit 失敗時，不當成已經改了', async ($, on) => {
