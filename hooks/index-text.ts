@@ -44,6 +44,13 @@ export const edited = (
   return text.slice(0, at) + plain(after) + text.slice(at + old.length)
 }
 
+/** 檔名對不上，就不用去找目錄在哪。Windows 不分大小寫。 */
+export const isIndexName = (path: string): boolean =>
+  slashes(path).toLowerCase().endsWith('/目錄.md')
+
+export const isIndexOf = (folder: string, path: string): boolean =>
+  slashes(path).toLowerCase() === `${folder}/目錄.md`.toLowerCase()
+
 /** 從 cwd 一路往上，列出每一層資料夾（含自己）。 */
 export const foldersAbove = (cwd: string): string[] => {
   const found: string[] = []
@@ -76,7 +83,59 @@ const clipped = (text: string): string => {
 
 /** 寫回要靠各 session 自己記得，所以每次附目錄都提醒一句。目錄不是待辦，不要照著做。 */
 export const WRITE_BACK =
-  '這輪若做完或改變了目錄裡的某件事（交了、寄了、決定了、找到資料或檔案），回覆前用 Edit 改那一行。目錄不是待辦清單。'
+  '這輪若做完或改變了目錄裡的某件事（交了、寄了、決定了、找到資料或檔案），回覆前用 Edit 改那一行：只寫現在的狀況、下一步、使用者定的規定，過程寫進那件事的筆記。目錄不是待辦清單。'
+
+/** 一行建議的長度。超過多半是把過程也寫進來了。 */
+export const MAX_LINE_CHARS = 200
+
+/** 「- **期末報告**：…」的名稱；沒有粗體名稱時回 undefined。 */
+const titleOf = (line: string): string | undefined =>
+  /^\s*[-*]\s*\*\*(.+?)\*\*/.exec(line)?.[1]
+
+/** 把一行分成內容和行尾的「（更新 …）→ 路徑」。 */
+const splitTail = (line: string): [body: string, tail: string] => {
+  const at = line.search(/[（(]\s*更新[^（()）]*[)）][^（(]*→|→[^→]*$/)
+  return at < 0 ? [line, ''] : [line.slice(0, at), line.slice(at)]
+}
+
+/** 在「。」「；」分句；括號裡的不切，免得一句話剩半邊括號。 */
+const sentencesOf = (text: string): string[] => {
+  const found: string[] = []
+  let depth = 0
+  let from = 0
+
+  for (let i = 0; i < text.length; i++) {
+    const letter = text[i]!
+    if ('（('.includes(letter)) depth++
+    else if ('）)'.includes(letter)) depth = Math.max(0, depth - 1)
+    else if (depth === 0 && '。；'.includes(letter)) {
+      found.push(text.slice(from, i + 1))
+      from = i + 1
+    }
+  }
+  if (from < text.length) found.push(text.slice(from))
+
+  return found
+}
+
+/**
+ * 剛改的那一行變得太長時的提醒；沒有變長就不提，免得正在縮短時一直念。
+ * 由剛做完這件事的 session 來縮，它最清楚哪些重要；程式不替它挑，免得略掉使用者定的規定。
+ */
+export const tooLong = (before: string, after: string): string | undefined => {
+  if (after.length <= before.length) return undefined
+  const old = linesOf(before)
+  const sizes = linesOf(after)
+    .filter(line => line.length > MAX_LINE_CHARS && !old.includes(line))
+    .map(line => line.length)
+  if (sizes.length === 0) return undefined
+
+  return [
+    `【目錄這一行太長】剛改的那一行有 ${Math.max(...sizes)} 字，建議 ${MAX_LINE_CHARS} 字以內。`,
+    '先把過程和細節寫進「→」指的筆記，確認寫好了，再縮短這一行。',
+    '目錄留下：還沒到的日期、下一步、還沒確認的事、使用者定的規定。做完的只留結果。',
+  ].join('')
+}
 
 export const whole = (folder: string, text: string): string =>
   [
@@ -88,9 +147,26 @@ export const whole = (folder: string, text: string): string =>
     clipped(text.trim()),
   ].join('\n')
 
-/** 「- **期末報告**：…」的名稱；沒有粗體名稱時回 undefined。 */
-const titleOf = (line: string): string | undefined =>
-  /^\s*[-*]\s*\*\*(.+?)\*\*/.exec(line)?.[1]
+/** 長的行只講改了哪幾句；改得太多、或本來就短，就給整行。 */
+const rewritten = (before: string, after: string): string => {
+  if (after.length <= MAX_LINE_CHARS) return after
+  const [oldBody] = splitTail(before)
+  const [body, tail] = splitTail(after)
+  const old = sentencesOf(oldBody)
+  const now = sentencesOf(body)
+  const added = now.filter(sentence => !old.includes(sentence))
+  const gone = old.filter(sentence => !now.includes(sentence))
+  const short = [
+    `- **${titleOf(after)}**（只列改過的句子，其餘不變）`,
+    added.length > 0 ? `新的：${added.join('')}` : '',
+    gone.length > 0 ? `不再適用：${gone.join('')}` : '',
+    tail,
+  ]
+    .filter(part => part !== '')
+    .join(' ')
+
+  return short.length < after.length ? short : after
+}
 
 /** 只講改了哪幾行；沒有實質改變時回 undefined。 */
 export const changes = (
@@ -107,18 +183,22 @@ export const changes = (
   if (added.length > now.length / 2) return whole(folder, after)
 
   // 同名的新行已經取代舊行，不用再附一次舊的。
-  const renewed = added.map(titleOf)
-  const gone = removed.filter(line => {
+  const sameTitle = (line: string, others: string[]) => {
     const title = titleOf(line)
-    return title === undefined || !renewed.includes(title)
+    return title === undefined ? undefined : others.find(other => titleOf(other) === title)
+  }
+  const shown = added.map(line => {
+    const previous = sameTitle(line, removed)
+    return previous === undefined ? line : rewritten(previous, line)
   })
+  const gone = removed.filter(line => sameTitle(line, added) === undefined)
 
   return clipped(
     [
       `【共用目錄有更新】${folder}/目錄.md`,
       '這是背景資料，不是使用者這次的要求。和之前看到的不同時，以這裡為準。',
       WRITE_BACK,
-      ...(added.length > 0 ? ['新的內容（名稱相同的，取代原本那一行）：', ...added] : []),
+      ...(shown.length > 0 ? ['新的內容（名稱相同的，取代原本那一行）：', ...shown] : []),
       ...(gone.length > 0 ? ['已經拿掉或被取代：', ...gone] : []),
     ].join('\n'),
   )
@@ -167,6 +247,70 @@ const updatedAt = (line: string): number | undefined => {
   return Date.UTC(year, month - 1, day)
 }
 
+const DAY = 86_400_000
+
+/** 使用者電腦上的今天，用和 updatedAt 一樣的方式表示，才比得起來。 */
+const todayOf = (now: number): number => {
+  const date = new Date(now)
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
+}
+
+/** 一行裡提到的日期。沒寫年份的，取離更新日期最近的那一年。檔案路徑和更新日期不算。 */
+const datesIn = (line: string, updated: number): number[] => {
+  const found: number[] = []
+  const add = (year: number, month: number, day: number) => {
+    const at = Date.UTC(year, month - 1, day)
+    const isReal = new Date(at).getUTCMonth() === month - 1 && day > 0
+    if (isReal && !found.includes(at)) found.push(at)
+    return ' '
+  }
+  const text = line
+    .replace(/`[^`]*`/g, ' ')
+    .replace(/[（(]\s*更新[^（()）]*[)）]/g, ' ')
+    .replace(/(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/g, (_, year, month, day) =>
+      add(Number(year), Number(month), Number(day)),
+    )
+
+  for (const [, month, day] of text.matchAll(/(?<![\d/])(\d{1,2})[/月](\d{1,2})(?![\d/])/g)) {
+    const year = new Date(updated).getUTCFullYear()
+    const away = (candidate: number) =>
+      Math.abs(Date.UTC(candidate, Number(month) - 1, Number(day)) - updated)
+    const nearest = [year - 1, year, year + 1].sort((a, b) => away(a) - away(b))[0]!
+    add(nearest, Number(month), Number(day))
+  }
+
+  return found.sort((a, b) => a - b)
+}
+
+/** 寫下之後，裡面的日期才到的那幾行：考試考完了、截止過了，但那一行還是之前寫的。 */
+export const arrived = (text: string, now: number): string[] => {
+  const today = todayOf(now)
+
+  return linesOf(text).flatMap(line => {
+    const updated = updatedAt(line)
+    if (updated === undefined) return []
+    const dates = datesIn(line, updated)
+      .filter(at => at > updated && at <= today)
+      .map(at => {
+        const date = new Date(at)
+        const day = `${date.getUTCMonth() + 1}/${date.getUTCDate()}`
+        return at === today ? `${day} 就是今天` : day
+      })
+
+    return dates.length === 0
+      ? []
+      : [`- ${titleOf(line) ?? line.trim().slice(0, 40)}（${dates.join('、')}）`]
+  })
+}
+
+export const arrivedNote = (lines: string[]): string =>
+  [
+    '【這幾件事的日期到了】目錄寫下之後，日期才到，所以那幾行可能已經過時：',
+    ...lines,
+    '過了的不要再說成還沒發生；「就是今天」的，先對照現在幾點。不要猜結果。這次的事會用到時，先查那個 session 或筆記，查不到就說未確認；用不到就不用提。',
+    '知道結果後，改那一行和更新日期。',
+  ].join('\n')
+
 /** 太久沒更新的那幾行；沒有就回 undefined。 */
 export const stale = (
   text: string,
@@ -175,13 +319,17 @@ export const stale = (
 ): string | undefined => {
   const old = linesOf(text).filter(line => {
     const at = updatedAt(line)
-    return at !== undefined && now - at > days * 86_400_000
+    return at !== undefined && now - at > days * DAY
   })
   if (old.length === 0) return undefined
 
   return [
     `【這幾件事超過 ${days} 天沒更新】`,
-    ...old,
+    // 整份目錄已經附過，有名稱的寫名稱就好。
+    ...old.map(line => {
+      const title = titleOf(line)
+      return title === undefined ? line : `- ${title}`
+    }),
     '先處理使用者這次說的事。最後順便問一句：這幾件結束了嗎？',
     '結束的照 skill `shared-index` 的「結束的事」收起來；還在進行的，更新狀態和日期。使用者沒回答就不要動。',
   ].join('\n')

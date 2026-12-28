@@ -2,18 +2,22 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import {
   archivedFor,
+  arrived,
+  arrivedNote,
   changes,
   chosenFolders,
   CLOUD_NOTE,
   daysFrom,
   edited,
   foldersAbove,
+  isIndexName,
+  isIndexOf,
   plain,
   reminder,
   REMINDER_FILE,
   SETUP_OFFER,
-  slashes,
   stale,
+  tooLong,
   whole,
 } from './index-text'
 
@@ -61,6 +65,12 @@ const find = async (
   return undefined
 }
 
+/** 每輪提醒的那一兩句；沒有就回 undefined。 */
+const everyTurn = async ($: EngineInterface, folder: string) => {
+  const text = await readOrNothing($, `${folder}/${REMINDER_FILE}`)
+  return text === undefined ? undefined : reminder(text)
+}
+
 /** 檔案在，只是這次讀不到（例如雲端硬碟正在同步）。 */
 const isUnreadable = async ($: EngineInterface, folders: string[]) => {
   for (const folder of folders) {
@@ -80,6 +90,10 @@ export const register: Register = (on, options) => {
 
   // 這個 session 上次看到的目錄。undefined 表示還沒看過。
   let seen: Found | undefined
+  // 剛壓縮過：目錄已經馬上補過一次，下一句話再給一次整份，免得補的那次沒送到。
+  let isResendDue = false
+  // 這段對話已經說過「日期到了」的那幾行，不重複說。
+  let toldArrived: string[] = []
   // 這段對話已經檢查過有沒有太久沒動的事。
   let isStaleChecked = false
   // 這一輪問了使用者什麼。成功回答之後才記下來，不然下次再問。
@@ -91,10 +105,31 @@ export const register: Register = (on, options) => {
   }
 
   // 開新對話、恢復、清空、壓縮之後，上下文裡可能已經沒有目錄，所以重新給一次。
-  on('classic.SessionStart', ($, e, next) => {
+  // 壓縮常發生在工作做到一半，等不到下一句話，所以當場就補。
+  on('classic.SessionStart', async ($, e, next) => {
     seen = undefined
+    isResendDue = false
+    toldArrived = []
     isStaleChecked = false
-    return next(e)
+    const result = await next(e)
+    if (e.source !== 'compact') return result
+
+    const found = await find($, indexPaths(await $.session.root(), chosen))
+    if (found === undefined || found.text.trim() === '') return result
+    seen = found
+    isResendDue = true
+
+    const due = arrived(found.text, await $.clock.now())
+    const line = await everyTurn($, found.folder)
+    return {
+      ...result,
+      additionalContext: [
+        ...(result.additionalContext ?? []),
+        whole(found.folder, found.text),
+        ...(due.length > 0 ? [arrivedNote(due)] : []),
+        ...(line === undefined ? [] : [line]),
+      ],
+    }
   })
 
   on('prompt.submit', async ($, e, next) => {
@@ -124,7 +159,7 @@ export const register: Register = (on, options) => {
       notes.push(SETUP_OFFER)
     } else if (isBlank) {
       return next(e)
-    } else if (seen === undefined || seen.folder !== found.folder) {
+    } else if (seen === undefined || isResendDue || seen.folder !== found.folder) {
       notes.push(whole(found.folder, found.text))
       if (isCloud) notes.push(CLOUD_NOTE)
       // 已經有目錄的人，之後在別的資料夾開對話，也不用再問要不要設定。
@@ -139,9 +174,14 @@ export const register: Register = (on, options) => {
       if (update !== undefined) notes.push(update)
     }
 
+    const now = await $.clock.now()
+    // 對話可能開好幾天，所以每一句話都看，新到的才說。
+    const due = found === undefined ? [] : arrived(found.text, now)
+    const news = due.filter(line => !toldArrived.includes(line))
+    if (news.length > 0) notes.push(arrivedNote(news))
+
     if (found !== undefined && canAsk && !isStaleChecked && staleDays > 0) {
       isStaleChecked = true
-      const now = await $.clock.now()
       const key = `staleAsked:${found.folder}`
       const askedAt = Number((await $.store.get(key)) ?? 0)
       const old = stale(found.text, now, staleDays)
@@ -153,9 +193,8 @@ export const register: Register = (on, options) => {
 
     // 每輪都要記得的一兩句話（例如工作態度），放在最後。
     if (found !== undefined) {
-      const text = await readOrNothing($, `${found.folder}/${REMINDER_FILE}`)
-      const line = text && reminder(text)
-      if (line) notes.push(line)
+      const line = await everyTurn($, found.folder)
+      if (line !== undefined) notes.push(line)
     }
 
     const isAskingNow = canAsk && asking !== undefined
@@ -166,6 +205,8 @@ export const register: Register = (on, options) => {
       if (isAskingNow) forgetAsking()
     } else if (found !== undefined) {
       seen = found
+      isResendDue = false
+      toldArrived = due
     }
 
     return result
@@ -188,13 +229,13 @@ export const register: Register = (on, options) => {
 
   // 整份覆蓋會蓋掉別的 session 剛寫的內容，所以已經有的目錄只能改其中幾行。
   on('tool.call', { tool: 'Write' }, async ($, e, next) => {
+    // 絕大多數的寫入和目錄無關，看檔名就放行，不用一層一層找目錄。
+    if (!isIndexName(e.file_path)) return next(e)
     const found = await find($, indexPaths(await $.session.root(), chosen))
-    const isIndex =
-      found !== undefined &&
-      found.text.trim() !== '' &&
-      slashes(e.file_path).toLowerCase() === `${found.folder}/目錄.md`.toLowerCase()
 
-    return isIndex
+    return found !== undefined &&
+      found.text.trim() !== '' &&
+      isIndexOf(found.folder, e.file_path)
       ? { deny: '別的 session 可能剛改過共用目錄。請重新讀一次，再用 Edit 只改要改的那幾行。' }
       : next(e)
   })
@@ -203,20 +244,23 @@ export const register: Register = (on, options) => {
   // 只把同一個修改套到「上次看到的」上面，所以別的 session 同時改的仍然會通知。
   on('tool.call', { tool: 'Edit' }, async ($, e, next) => {
     const result = await next(e)
-    const isMine =
-      seen !== undefined &&
-      e.agentId === undefined &&
-      result.deny === undefined &&
-      result.isError !== true &&
-      slashes(e.file_path).toLowerCase() === `${seen.folder}/目錄.md`.toLowerCase()
-
-    if (isMine && seen !== undefined) {
-      seen = {
-        folder: seen.folder,
-        text: edited(seen.text, e.old_string, e.new_string, e.replace_all === true),
-      }
+    if (
+      seen === undefined ||
+      e.agentId !== undefined ||
+      result.deny !== undefined ||
+      result.isError === true ||
+      !isIndexOf(seen.folder, e.file_path)
+    ) {
+      return result
     }
 
-    return result
+    const before = seen.text
+    const text = edited(before, e.old_string, e.new_string, e.replace_all === true)
+    seen = { folder: seen.folder, text }
+
+    const hint = tooLong(before, text)
+    return hint === undefined
+      ? result
+      : { ...result, context: [...(result.context ?? []), hint] }
   })
 }
