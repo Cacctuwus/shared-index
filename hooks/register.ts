@@ -6,6 +6,7 @@ import {
   arrivedNote,
   changes,
   chosenFolders,
+  clockNote,
   CLOUD_NOTE,
   daysFrom,
   edited,
@@ -119,13 +120,16 @@ export const register: Register = (on, options) => {
     seen = found
     isResendDue = true
 
-    const due = arrived(found.text, await $.clock.now())
+    const now = await $.clock.now()
+    const isCloud = await isInCloud($)
+    const due = arrived(found.text, now, !isCloud)
     const line = await everyTurn($, found.folder)
     return {
       ...result,
       additionalContext: [
         ...(result.additionalContext ?? []),
         whole(found.folder, found.text),
+        ...(isCloud ? [] : [clockNote(now)]),
         ...(due.length > 0 ? [arrivedNote(due)] : []),
         ...(line === undefined ? [] : [line]),
       ],
@@ -175,8 +179,10 @@ export const register: Register = (on, options) => {
     }
 
     const now = await $.clock.now()
-    // 對話可能開好幾天，所以每一句話都看，新到的才說。
-    const due = found === undefined ? [] : arrived(found.text, now)
+    // 雲端電腦的時區不是使用者的，說了反而錯。
+    if (found !== undefined && !isCloud) notes.push(clockNote(now))
+    // 對話可能開好幾天，所以每一句話都看，新到的才說；從「還沒到」變成「過了」也算新的。
+    const due = found === undefined ? [] : arrived(found.text, now, !isCloud)
     const news = due.filter(line => !toldArrived.includes(line))
     if (news.length > 0) notes.push(arrivedNote(news))
 

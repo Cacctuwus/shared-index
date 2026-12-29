@@ -255,62 +255,118 @@ const todayOf = (now: number): number => {
   return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
 }
 
-/** 一行裡提到的日期。沒寫年份的，取離更新日期最近的那一年。檔案路徑和更新日期不算。 */
-const datesIn = (line: string, updated: number): number[] => {
-  const found: number[] = []
-  const add = (year: number, month: number, day: number) => {
-    const at = Date.UTC(year, month - 1, day)
-    const isReal = new Date(at).getUTCMonth() === month - 1 && day > 0
-    if (isReal && !found.includes(at)) found.push(at)
-    return ' '
+type Clock = { from: number; to: number | undefined; text: string }
+
+/** 一行裡提到的一個日期，和緊跟在後面的時間。 */
+type Mention = { at: number; clock: Clock | undefined; isDone: boolean }
+
+const FULL_OR_SHORT_DATE =
+  /(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})|(?<![\d/])(\d{1,2})[/月](\d{1,2})(?![\d/])/g
+
+/** 「13:00–15:00」或「13:00」，換成當天的第幾分鐘。 */
+const clockIn = (text: string): Clock | undefined => {
+  const found =
+    /(?<![\d:：])(\d{1,2})[:：](\d{2})(?!\d)(?:\s*[-–—~～至到]\s*(\d{1,2})[:：](\d{2})(?!\d))?/.exec(text)
+  if (found === null) return undefined
+  const minutes = (hour?: string, minute?: string) => {
+    if (hour === undefined || Number(hour) > 24 || Number(minute) > 59) return undefined
+    return Number(hour) * 60 + Number(minute)
   }
+  const from = minutes(found[1], found[2])
+  if (from === undefined) return undefined
+  const to = minutes(found[3], found[4])
+  // 22:00–01:00 是跨過半夜。
+  return { from, to: to !== undefined && to < from ? to + 1440 : to, text: found[0] }
+}
+
+/** 日期後面寫著已經做完了。 */
+const DONE = /已經?(?:考|交|繳|寄|結束|截止|過|完成)|考完|(?:交|寄|過|結束|截止|完成)了/
+
+/** 一行裡提到的日期。沒寫年份的，取離更新日期最近的那一年。檔案路徑和更新日期不算。 */
+const mentionsIn = (line: string, updated: number): Mention[] => {
   const text = line
     .replace(/`[^`]*`/g, ' ')
     .replace(/[（(]\s*更新[^（()）]*[)）]/g, ' ')
-    .replace(/(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/g, (_, year, month, day) =>
-      add(Number(year), Number(month), Number(day)),
-    )
+  const matches = [...text.matchAll(FULL_OR_SHORT_DATE)]
 
-  for (const [, month, day] of text.matchAll(/(?<![\d/])(\d{1,2})[/月](\d{1,2})(?![\d/])/g)) {
-    const year = new Date(updated).getUTCFullYear()
-    const away = (candidate: number) =>
-      Math.abs(Date.UTC(candidate, Number(month) - 1, Number(day)) - updated)
-    const nearest = [year - 1, year, year + 1].sort((a, b) => away(a) - away(b))[0]!
-    add(nearest, Number(month), Number(day))
-  }
+  return matches.flatMap((match, i) => {
+    const month = Number(match[2] ?? match[4])
+    const day = Number(match[3] ?? match[5])
+    const near = new Date(updated).getUTCFullYear()
+    const away = (year: number) => Math.abs(Date.UTC(year, month - 1, day) - updated)
+    const year =
+      match[1] !== undefined
+        ? Number(match[1])
+        : [near - 1, near, near + 1].sort((a, b) => away(a) - away(b))[0]!
+    const at = Date.UTC(year, month - 1, day)
+    if (day < 1 || new Date(at).getUTCMonth() !== month - 1) return []
 
-  return found.sort((a, b) => a - b)
+    // 只看到下一個日期或這句話結束，免得拿到別件事的時間。
+    const rest = text
+      .slice(match.index + match[0].length, matches[i + 1]?.index)
+      .split(/[。；]/)[0]!
+    return [{ at, clock: clockIn(rest), isDone: DONE.test(rest) }]
+  })
 }
 
-/** 寫下之後，裡面的日期才到的那幾行：考試考完了、截止過了，但那一行還是之前寫的。 */
-export const arrived = (text: string, now: number): string[] => {
+/** 今天的事，用現在幾點算好過了沒，不要留給 Claude 自己猜。 */
+const todayLabel = (day: string, clock: Clock | undefined, minute: number | undefined) => {
+  if (clock === undefined || minute === undefined) return `${day} 就是今天`
+  const state =
+    minute < clock.from ? '還沒到' : clock.to !== undefined && minute < clock.to ? '正在進行' : '時間已經過了'
+  return `今天 ${clock.text}，${state}`
+}
+
+/**
+ * 日期到了、但那一行還是之前寫的：考試考完了、截止過了。
+ * 更新日期只有日、沒有幾點，所以當天早上改過的行，下午的時間到了也算；
+ * 這種只看有寫時間、而且沒寫已經做完的，免得把剛記下的結果當成過時。
+ * hasClock 是 false 時（雲端電腦的時區不是使用者的）只比日期。
+ */
+export const arrived = (text: string, now: number, hasClock = true): string[] => {
   const today = todayOf(now)
+  const local = new Date(now)
+  const minute = hasClock ? local.getHours() * 60 + local.getMinutes() : undefined
 
   return linesOf(text).flatMap(line => {
     const updated = updatedAt(line)
     if (updated === undefined) return []
-    const dates = datesIn(line, updated)
-      .filter(at => at > updated && at <= today)
-      .map(at => {
+    const due = mentionsIn(line, updated)
+      .filter(
+        ({ at, clock, isDone }) =>
+          at <= today && (at > updated || (at === updated && clock !== undefined && !isDone)),
+      )
+      .sort((a, b) => a.at - b.at)
+    const labels = due
+      // 同一天寫了兩次時，留有時間的那個。
+      .filter(one => one.clock !== undefined || !due.some(other => other.at === one.at && other.clock))
+      .map(({ at, clock }) => {
         const date = new Date(at)
         const day = `${date.getUTCMonth() + 1}/${date.getUTCDate()}`
-        return at === today ? `${day} 就是今天` : day
+        return at === today ? todayLabel(day, clock, minute) : day
       })
 
-    return dates.length === 0
+    return labels.length === 0
       ? []
-      : [`- ${titleOf(line) ?? line.trim().slice(0, 40)}（${dates.join('、')}）`]
+      : [`- ${titleOf(line) ?? line.trim().slice(0, 40)}（${[...new Set(labels)].join('、')}）`]
   })
+}
+
+/** Claude 自己看不到時鐘，不說的話會照目錄把下午的考試講成還沒考。 */
+export const clockNote = (now: number): string => {
+  const date = new Date(now)
+  const two = (value: number) => String(value).padStart(2, '0')
+  const day = `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
+  return `【現在時間】${day}（${'日一二三四五六'[date.getDay()]}）${two(date.getHours())}:${two(date.getMinutes())}`
 }
 
 export const arrivedNote = (lines: string[]): string =>
   [
     '【這幾件事的日期到了】目錄寫下之後，日期才到，所以那幾行可能已經過時：',
     ...lines,
-    '過了的不要再說成還沒發生；「就是今天」的，先對照現在幾點。不要猜結果。這次的事會用到時，先查那個 session 或筆記，查不到就說未確認；用不到就不用提。',
+    '日期或時間過了的，不要再說成還沒發生，也不要叫使用者去準備；結果沒人寫，不要猜。「還沒到」的照常。這次的事會用到時，先查那個 session 或筆記，查不到就說未確認；用不到就不用提。',
     '知道結果後，改那一行和更新日期。',
   ].join('\n')
-
 /** 太久沒更新的那幾行；沒有就回 undefined。 */
 export const stale = (
   text: string,
