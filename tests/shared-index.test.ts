@@ -40,15 +40,19 @@ const engine = (on: any, root: string | (() => string), files: Files, isCloud = 
     kept.set(e.key, e.value)
     return { value: undefined }
   })
-  const clock = { now: Date.parse('2026-12-17') }
+  const clock = { now: Date.parse('2026-12-17T08:00:00') }
   on('clock.now', () => ({ value: clock.now }))
   return clock
 }
 
-const ask = async ($: any, text: string, kind = 'composer'): Promise<string> => {
+const askAll = async ($: any, text: string, kind = 'composer'): Promise<string> => {
   const result = await $.prompt.submit({ text, origin: { kind }, wait: false })
   return (result.context ?? []).join('\n')
 }
+
+/** 每一輪都有的現在時間另外測，這裡先拿掉。 */
+const ask = async ($: any, text: string, kind?: string): Promise<string> =>
+  (await askAll($, text, kind)).replace(/【現在時間】[^\n]*\n?/, '')
 
 const done = ($: any, reason: string) =>
   $.turn.complete({ text: '好', reason, turnId: 't1', durationMs: 1 })
@@ -124,17 +128,16 @@ test('寫下之後日期才到的，說可能過時；已經更新過的和還�
       '- **昨天考的**：期末 12/16（更新 2026-12-10）',
       '- **今天考的**：12月17日 10:00（更新 2026-12-16）',
       '- **考完有更新**：12/16 考完了，等成績（更新 2026-12-16）',
-      '- **還沒到**：期末 12/27，寒假 1/11 開始（更新 2026-12-10）',
+      '- **以後的事**：期末 12/27，寒假 1/11 開始（更新 2026-12-10）',
       '- **路徑和分數不算**：小考 20/20 →`報告/12/16.md`（更新 2026-12-10）',
       '- **沒寫更新日期**：12/16 剪頭髮',
     ].join('\n'),
   })
   const note = due(await ask($, '你好'))
   expect(note).toContain('昨天考的（12/16）')
-  expect(note).toContain('今天考的（12/17 就是今天）')
-  expect(note).toContain('先對照現在幾點')
+  expect(note).toContain('今天考的（今天 10:00，還沒到）')
   expect(note).not.toContain('考完有更新')
-  expect(note).not.toContain('還沒到')
+  expect(note).not.toContain('以後的事')
   expect(note).not.toContain('路徑和分數')
   expect(note).not.toContain('剪頭髮')
   expect(due(await ask($, '再問'))).toBe('')
@@ -155,6 +158,59 @@ test('對話開了好幾天，日期到的那天才說，改好就不說', async
   const later = due(await ask($, '新年快樂'))
   expect(later).toContain('乙（1/2）')
   expect(later).not.toContain('甲')
+})
+
+test('當天早上改過的行，下午的時間過了也要說；從還沒到變成過了會再說一次', async ($, on) => {
+  const page = [
+    '# 目錄',
+    '- **甲**：期末 **12/17（四）13:00–15:00**，某教室，考試範圍已公布（更新 2026-12-17）',
+    '- **乙**：12/17 11:00 已考完，等成績（更新 2026-12-17）',
+    '- **丙**：12/17 寄出，等回信（更新 2026-12-17）',
+    '- **丁**：報名 12/17 12:00–12/20 12:00（更新 2026-12-10）',
+  ].join('\n')
+  const files: Files = { [INDEX]: page }
+  const clock = engine(on, 'C:\\work\\英文', files)
+  const morning = due(await ask($, '早安'))
+  expect(morning).toContain('甲（今天 13:00–15:00，還沒到）')
+  expect(morning).toContain('丁（今天 12:00，還沒到）')
+  expect(morning).not.toContain('乙')
+  expect(morning).not.toContain('丙')
+
+  clock.now = Date.parse('2026-12-17T14:00:00')
+  expect(due(await ask($, '一'))).toContain('甲（今天 13:00–15:00，正在進行）')
+  clock.now = Date.parse('2026-12-17T18:20:00')
+  const evening = await askAll($, '二')
+  expect(evening).toContain('【現在時間】2026-12-17（四）18:20')
+  expect(evening).toContain('甲（今天 13:00–15:00，時間已經過了）')
+  expect(evening).toContain('不要叫使用者去準備')
+  expect(due(await ask($, '三'))).toBe('')
+
+  // 隔天還是沒人更新。
+  clock.now = Date.parse('2026-12-18T09:00:00')
+  expect(due(await ask($, '四'))).toContain('甲（12/17）')
+  files[INDEX] = page.replace('13:00–15:00**，某教室', '** 已考完')
+  expect(due(await ask($, '五'))).not.toContain('甲')
+})
+
+test('每一句話和壓縮後都附現在時間；沒有目錄就不附', async ($, on) => {
+  const files: Files = { [INDEX]: PAGE }
+  engine(on, 'C:\\work\\英文', files)
+  expect(await askAll($, '你好')).toContain('【現在時間】2026-12-17（四）08:00')
+  expect(await askAll($, '再問')).toBe('【現在時間】2026-12-17（四）08:00')
+  const back = (await $.classic.SessionStart({ source: 'compact' })).additionalContext?.join('\n')
+  expect(back).toContain('【現在時間】2026-12-17（四）08:00')
+  delete files[INDEX]
+  await $.classic.SessionStart({ source: 'startup' })
+  expect(await askAll($, '新的')).not.toContain('現在時間')
+})
+
+test('雲端：時區不是使用者的，不說現在幾點，也不判斷過了沒', async ($, on) => {
+  const page = '# 目錄\n- **甲**：12/17 9:00 交（更新 2026-12-10）'
+  const clock = engine(on, '/home/user/courses', { '/home/user/courses/共用/目錄.md': page }, true)
+  clock.now = Date.parse('2026-12-17T18:00:00')
+  const first = await askAll($, '你好', 'sdk')
+  expect(first).toContain('甲（12/17 就是今天）')
+  expect(first).not.toContain('現在時間')
 })
 
 test('封存的事只提醒自己那個資料夾', async ($, on) => {
