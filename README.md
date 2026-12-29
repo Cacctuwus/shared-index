@@ -39,7 +39,8 @@ Claude 會自己安裝、找出你有哪些專案、擬好第一份目錄。你�
 - **開始對話時**：把 `共用/目錄.md` 附在你的第一句話後面。Claude 看得到，你的畫面不會多東西。
 - **對話中途**：別的對話改了目錄，你下一次說話時，Claude 會收到改過的那幾行。自己剛改的不會重複通知。
 - **對話太長被壓縮時**：馬上補回目錄和每輪提醒，不用等你下一句話。Claude 工作做到一半被壓縮，也不會忘了你定的規定。
-- **日期到了**：某一行寫著 12/20 考試，之後沒人更新，到了那天 Claude 就會知道這行可能過時，不會再說成還沒考。
+- **日期到了**：某一行寫著 12/20 考試，之後沒人更新，到了那天 Claude 就會知道這行可能過時，不會再說成還沒考。有寫時間的（例如 `12/20 13:00–15:00`），當天也會算好是還沒到、正在進行還是已經過了。
+- **現在時間**：Claude 自己看不到時鐘，所以每一句話都附上你電腦的日期和時間，它才不會在晚上還提醒你下午的事。
 - **太久沒動的事**：某件事超過 30 天沒更新，Claude 會順便問你結束了沒，最多七天問一次。你不用自己封存對話。
 - **收起來**：結束的事可以移到 `共用/封存/`，平常不讀。你又回到那個專案時，Claude 才會收到提醒。這個功能不用也可以。
 - **每輪提醒（選用）**：在 `共用/` 放一個 `提醒.md`，寫一兩句每一輪都要記得的話（例如「下結論前先打開原始資料確認」），插件會附在你每一句話後面。沒有這個檔案就不附。因為每輪都送，最多顯示 300 字。
@@ -61,7 +62,7 @@ Claude 會自己安裝、找出你有哪些專案、擬好第一份目錄。你�
 
 - 目錄有沒有更新，要靠 Claude 記得寫。寫錯或忘了寫，別的對話就會看到舊的，所以每一行都要有更新日期。
 - 會佔用額度。每個對話開始時都要讀一次目錄，目錄越長佔越多。建議 60 行以內，超過 12,000 字的部分不會顯示。
-- 「日期到了」只看得懂 `12/20`、`12月20日`、`2026-12-20` 這類寫法，而且那一行要有更新日期。它只知道日期過了，不知道結果。
+- 「日期到了」只看得懂 `12/20`、`12月20日`、`2026-12-20` 這類寫法，而且那一行要有更新日期。時間要寫成 24 小時制的 `13:00`。它只知道時間過了，不知道結果。
 - 只在你送出訊息時檢查更新。Claude 正在做一件長工作的中途不會知道。
 - 用指令或編輯器直接改檔案，不會被「整份覆蓋」的保護擋下。
 - 不會在不同電腦之間同步。需要的話，把共用資料夾放進雲端硬碟，再到設定填位置；兩台電腦不要同時改。
@@ -123,7 +124,8 @@ Claude Code keeps a separate memory for each project folder, so what you tell it
 - **When a session starts**, it attaches the index to your first message. Claude sees it; nothing extra shows on your screen.
 - **During a session**, if another session changed the index, Claude gets only the changed lines with your next message.
 - **When a long conversation is compacted**, the index and the per-turn reminder are attached again right away, even in the middle of a task.
-- **When a date in a line arrives** and nobody has updated the line since, Claude is told that it may be out of date, so it does not describe a past exam or deadline as still to come. Write dates as `12/20` (month/day) or `2026-12-20`.
+- **When a date in a line arrives** and nobody has updated the line since, Claude is told that it may be out of date, so it does not describe a past exam or deadline as still to come. If the line also gives a time, such as `12/20 13:00–15:00`, the plugin works out whether it is still ahead, under way or over on the day itself. Write dates as `12/20` (month/day) or `2026-12-20`, and times in 24-hour form.
+- **The current date and time** on your computer go with every message, because Claude cannot see a clock and might otherwise remind you in the evening about something that was due that afternoon. This is left out in cloud sessions, where the time zone may not be yours.
 - **When an item has not been updated for 30 days**, Claude asks whether it is finished, at most once every seven days.
 - **Finished items** can move to an archive that is not normally read. Claude is reminded of them when you return to that project.
 - **Per-turn reminder (optional)**: put one or two sentences in `共用/提醒.md` ("shared/reminder.md"), such as "open the original source before drawing a conclusion", and the plugin attaches them to every message you send. With no such file, nothing is attached. Because it is sent every turn, only the first 300 characters are shown.
